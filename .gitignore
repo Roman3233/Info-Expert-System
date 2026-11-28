@@ -1,0 +1,7 @@
+*.doc
+*.docx
+~$*
+bin/
+obj/
+.vs/
+*.user
