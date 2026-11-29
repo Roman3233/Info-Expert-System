@@ -9,13 +9,14 @@ namespace RecognitionSystem
     class MainForm : Form
     {
         NumericUpDown nudClasses, nudDelta;
-        ComboBox cmbBase, cmbCurrent;
-        Button btnLoad, btnMatrix, btnBinary, btnSK, btnClear;
+        ComboBox cmbBase, cmbCurrent, cmbCriterion;
+        Button btnLoad, btnMatrix, btnBinary, btnSK, btnOpt, btnClear;
         TabControl tabs;
-        TabPage tabInput, tabBinary, tabCorridor, tabMap;
+        TabPage tabInput, tabBinary, tabCorridor, tabMap, tabCrit;
         FlowLayoutPanel panelImages, panelBinary;
         CorridorPanel corridor;
         SkMapPanel skMap;
+        CriterionPanel critPanel;
         TextBox txtInfo;
 
         List<LoadedImage> images = new List<LoadedImage>();
@@ -25,7 +26,7 @@ namespace RecognitionSystem
 
         public MainForm()
         {
-            Text = "Система розпізнавання: навчальна матриця, бінарні вектори, кодові відстані";
+            Text = "Система розпізнавання: матриця, бінарні вектори, кодові відстані, оптимізація радіусів";
             ClientSize = new Size(1000, 730);
             StartPosition = FormStartPosition.CenterScreen;
 
@@ -74,6 +75,19 @@ namespace RecognitionSystem
 
             btnSK = AddButton("Сформувати SK, SK_PARA та SK_MAP", 200, 82, 280, BtnSK_Click);
 
+            // ---------- row 3: optimization of the radii (lab 15)
+            AddLabel("Критерій:", 500, 89);
+            cmbCriterion = new ComboBox();
+            cmbCriterion.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbCriterion.Location = new Point(565, 85);
+            cmbCriterion.Width = 110;
+            cmbCriterion.Items.Add("Шеннона");
+            cmbCriterion.Items.Add("Кульбака");
+            cmbCriterion.SelectedIndex = 0;
+            Controls.Add(cmbCriterion);
+
+            btnOpt = AddButton("Оптимізувати радіуси контейнерів", 690, 82, 270, BtnOpt_Click);
+
             // ---------- tabs
             tabs = new TabControl();
             tabs.Location = new Point(12, 120);
@@ -84,10 +98,12 @@ namespace RecognitionSystem
             tabBinary = new TabPage("Бінарні матриці та еталонні вектори");
             tabCorridor = new TabPage("Коридор контрольних допусків");
             tabMap = new TabPage("SK_MAP");
+            tabCrit = new TabPage("КФЕ від радіуса");
             tabs.TabPages.Add(tabInput);
             tabs.TabPages.Add(tabBinary);
             tabs.TabPages.Add(tabCorridor);
             tabs.TabPages.Add(tabMap);
+            tabs.TabPages.Add(tabCrit);
             Controls.Add(tabs);
 
             panelImages = new FlowLayoutPanel();
@@ -107,6 +123,10 @@ namespace RecognitionSystem
             skMap = new SkMapPanel();
             skMap.Dock = DockStyle.Fill;
             tabMap.Controls.Add(skMap);
+
+            critPanel = new CriterionPanel();
+            critPanel.Dock = DockStyle.Fill;
+            tabCrit.Controls.Add(critPanel);
 
             // ---------- information box
             txtInfo = new TextBox();
@@ -329,6 +349,8 @@ namespace RecognitionSystem
 
             skMap.Data = null;      // old SK data are not valid any more
             skMap.Invalidate();
+            critPanel.Values = null;
+            critPanel.Invalidate();
 
             ShowBinaryResults();
         }
@@ -475,6 +497,8 @@ namespace RecognitionSystem
             }
 
             obj.BuildSK();
+            critPanel.Values = null;
+            critPanel.Invalidate();
             ShowSK();
             tabs.SelectedTab = tabMap;
         }
@@ -483,7 +507,11 @@ namespace RecognitionSystem
         {
             // the user changed the current class after SK has been built - refresh the view
             if (obj != null && obj.SK != null && cmbCurrent.SelectedIndex >= 0)
+            {
                 ShowSK();
+                if (obj.DO != null)
+                    ShowCriterion();
+            }
         }
 
         void ShowSK()
@@ -499,6 +527,9 @@ namespace RecognitionSystem
             int p = obj.PARA[cur];
             string nl = Environment.NewLine;
             StringBuilder sb = new StringBuilder();
+
+            if (obj.DO != null)
+                AppendOptimization(sb, nl);
 
             sb.Append("Найближчі сусідні класи (за кодовою відстанню між центрами):" + nl);
             for (int m = 0; m < obj.M; m++)
@@ -525,6 +556,79 @@ namespace RecognitionSystem
             sb.Append("  " + Head(obj.SKPara[cur][1], 30) + nl);
 
             txtInfo.Text = sb.ToString();
+        }
+
+        // ---------------------------------------------------------
+        // lab 15: optimization of the container radii
+        // ---------------------------------------------------------
+        void BtnOpt_Click(object sender, EventArgs e)
+        {
+            if (obj == null || obj.SK == null)
+            {
+                MessageBox.Show(
+                    "Радіуси оптимізуються за масивами кодових відстаней SK.\n" +
+                    "Спочатку натисніть «Сформувати SK, SK_PARA та SK_MAP».",
+                    "Недостатньо даних", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            CriterionKind kind = (cmbCriterion.SelectedIndex == 1) ? CriterionKind.Kullback : CriterionKind.Shannon;
+            obj.Optimize(kind);
+            ShowSK();               // text, SK_MAP with the containers
+            ShowCriterion();        // graph of the criterion
+
+            tabs.SelectedTab = tabCrit;
+
+            int missing = 0;
+            for (int m = 0; m < obj.M; m++)
+                if (!obj.OptFound[m]) missing++;
+            if (missing > 0)
+            {
+                MessageBox.Show(
+                    "Для класів без оптимального радіуса (" + missing + " з " + obj.M + ") робоча область порожня: " +
+                    "за жодного радіуса не виконується умова D1 > β.\n" +
+                    "Класи занадто схожі за бінарними еталонами. Спробуйте змінити крок δ або базовий клас " +
+                    "та побудувати бінарні матриці заново.",
+                    "Оптимальний радіус не знайдено", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        void ShowCriterion()
+        {
+            int cur = cmbCurrent.SelectedIndex;
+            if (cur < 0 || cur >= obj.M) cur = 0;
+
+            critPanel.Values = obj.Curve[cur];
+            critPanel.Work = obj.CurveWork[cur];
+            critPanel.Optimal = obj.OptFound[cur] ? obj.DO[cur] : 0;
+            string crit = (obj.Criterion == CriterionKind.Shannon) ? "за Шенноном" : "за Кульбаком";
+            critPanel.Title = "Критерій функціональної ефективності " + crit + ", клас " + (cur + 1) +
+                              " (" + obj.Name[cur] + "), найближчий сусід — клас " + (obj.PARA[cur] + 1);
+            critPanel.YLabel = (obj.Criterion == CriterionKind.Shannon) ? "E (Шеннон)" : "J (Кульбак)";
+            critPanel.Invalidate();
+        }
+
+        void AppendOptimization(StringBuilder sb, string nl)
+        {
+            string crit = (obj.Criterion == CriterionKind.Shannon) ? "Шеннона" : "Кульбака";
+            sb.Append("Оптимальні радіуси контейнерів (критерій " + crit + ", робоча область D1 > β):" + nl);
+            sb.Append(string.Format("{0,5} {1,6} {2,4} {3,4} {4,4} {5,7} {6,6} {7,6} {8,6} {9,6}",
+                "Клас", "Сусід", "DO", "K1", "K2", "EM", "α", "β", "D1", "D2") + nl);
+            for (int m = 0; m < obj.M; m++)
+            {
+                if (obj.OptFound[m])
+                {
+                    sb.Append(string.Format("{0,5} {1,6} {2,4} {3,4} {4,4} {5,7} {6,6} {7,6} {8,6} {9,6}",
+                        m + 1, obj.PARA[m] + 1, obj.DO[m], obj.K1[m], obj.K2[m],
+                        obj.EM[m].ToString("F3"), obj.A[m].ToString("F3"), obj.B[m].ToString("F3"),
+                        obj.D1[m].ToString("F3"), obj.D2[m].ToString("F3")) + nl);
+                }
+                else
+                {
+                    sb.Append(string.Format("{0,5} {1,6}   робоча область порожня", m + 1, obj.PARA[m] + 1) + nl);
+                }
+            }
+            sb.Append("(n = " + obj.L + " реалізацій; K1, K2 — кількість своїх і чужих реалізацій у контейнері)" + nl + nl);
         }
 
         static string Head(int[] a, int cnt)
@@ -568,6 +672,8 @@ namespace RecognitionSystem
             corridor.Invalidate();
             skMap.Data = null;
             skMap.Invalidate();
+            critPanel.Values = null;
+            critPanel.Invalidate();
         }
 
         void RefreshCombos()

@@ -45,6 +45,22 @@ namespace RecognitionSystem
                 if (p.Y < ymin) ymin = p.Y;
                 if (p.Y > ymax) ymax = p.Y;
             }
+            // the containers (circles around the centers) must fit into the picture
+            if (Data.RadiusCur > 0)
+            {
+                xmin = Math.Min(xmin, -Data.RadiusCur);
+                xmax = Math.Max(xmax, Data.RadiusCur);
+                ymin = Math.Min(ymin, -Data.RadiusCur);
+                ymax = Math.Max(ymax, Data.RadiusCur);
+            }
+            if (Data.RadiusNb > 0)
+            {
+                xmin = Math.Min(xmin, Data.Dc - Data.RadiusNb);
+                xmax = Math.Max(xmax, Data.Dc + Data.RadiusNb);
+                ymin = Math.Min(ymin, -Data.RadiusNb);
+                ymax = Math.Max(ymax, Data.RadiusNb);
+            }
+
             double padX = Math.Max(1, (xmax - xmin) * 0.08);
             double padY = Math.Max(1, (ymax - ymin) * 0.08);
             xmin -= padX; xmax += padX;
@@ -64,6 +80,12 @@ namespace RecognitionSystem
                 line.DashStyle = DashStyle.Dash;
                 g.DrawLine(line, px(xmin), py(0), px(xmax), py(0));
             }
+
+            // containers with the optimal radii (lab 15)
+            if (Data.RadiusCur > 0)
+                DrawContainer(g, px, py, 0, Data.RadiusCur, scale, Color.RoyalBlue);
+            if (Data.RadiusNb > 0)
+                DrawContainer(g, px, py, Data.Dc, Data.RadiusNb, scale, Color.OrangeRed);
 
             // realizations (transparent: overlapping points look darker)
             using (Brush bc = new SolidBrush(Color.FromArgb(110, Color.RoyalBlue)))
@@ -86,7 +108,27 @@ namespace RecognitionSystem
             // legend
             DrawLegend(g, 10, 10, Color.RoyalBlue, "реалізації поточного класу " + (Data.Current + 1));
             DrawLegend(g, 300, 10, Color.OrangeRed, "реалізації найближчого сусіда " + (Data.Neighbor + 1));
-            g.DrawString("кодова відстань між центрами d = " + Data.Dc, Font, Brushes.Black, 10, Height - 25);
+            string tail = "кодова відстань між центрами d = " + Data.Dc;
+            if (Data.RadiusCur > 0 || Data.RadiusNb > 0)
+            {
+                tail += "; оптимальні радіуси (пунктир): " +
+                        (Data.RadiusCur > 0 ? "клас " + (Data.Current + 1) + " — " + Data.RadiusCur : "клас " + (Data.Current + 1) + " — немає") + ", " +
+                        (Data.RadiusNb > 0 ? "клас " + (Data.Neighbor + 1) + " — " + Data.RadiusNb : "клас " + (Data.Neighbor + 1) + " — немає");
+            }
+            g.DrawString(tail, Font, Brushes.Black, 10, Height - 25);
+        }
+
+        void DrawContainer(Graphics g, Func<double, float> px, Func<double, float> py,
+                           double cx, int r, double scale, Color c)
+        {
+            float left = px(cx - r);
+            float top = py(r);
+            float size = (float)(2 * r * scale);
+            using (Pen pen = new Pen(c, 2f))
+            {
+                pen.DashStyle = DashStyle.Dash;
+                g.DrawEllipse(pen, left, top, size, size);
+            }
         }
 
         void DrawCenter(Graphics g, float x, float y, Color c, string text, bool labelLeft)

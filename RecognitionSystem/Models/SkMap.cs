@@ -17,6 +17,8 @@ namespace RecognitionSystem
         public int Current;      // index of the current class
         public int Neighbor;     // index of the nearest neighbour class
         public int Dc;           // code distance between the centers
+        public int RadiusCur;    // optimal radius of the current class container (0 - not drawn)
+        public int RadiusNb;     // optimal radius of the neighbour class container (0 - not drawn)
         public List<MapPoint> Points = new List<MapPoint>();
     }
 
@@ -32,6 +34,13 @@ namespace RecognitionSystem
             data.Current = cur;
             data.Neighbor = o.PARA[cur];
             data.Dc = o.CenterDist[cur];
+
+            // lab 15: optimal radii of the containers (if they have been calculated)
+            if (o.DO != null)
+            {
+                if (o.OptFound[cur]) data.RadiusCur = o.DO[cur];
+                if (o.OptFound[data.Neighbor]) data.RadiusNb = o.DO[data.Neighbor];
+            }
 
             int[] own = o.SK[cur][0];          // current center -> current realizations
             int[] ownToPair = o.SKPara[cur][1];// neighbour center -> current realizations
